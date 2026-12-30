@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>ROBO RANGE — Три режима</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#000; font-family:'Courier New',monospace; color:#0f0; touch-action:none; }
+  canvas { display:block; }
+  #menu {
+    position:fixed; inset:0; background:radial-gradient(circle at center,#111 0%,#000 100%);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:10;
+    padding:20px;
+  }
+  #menu h1 { font-size:clamp(32px,8vw,64px); letter-spacing:4px; color:#0f0; text-shadow:0 0 20px #0f0; margin-bottom:10px; text-align:center; }
+  #menu p { color:#888; margin-bottom:30px; font-size:12px; letter-spacing:2px; text-align:center; }
+  .btn {
+    background:transparent; border:2px solid #0f0; color:#0f0; padding:15px 30px;
+    font-family:inherit; font-size:16px; letter-spacing:2px; cursor:pointer;
+    margin:8px; transition:all .2s; min-width:260px;
+  }
+  .btn:hover, .btn:active { background:#0f0; color:#000; box-shadow:0 0 30px #0f0; }
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:5; display:none; }
+  #crosshair {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:24px; height:24px;
+  }
+  #crosshair::before, #crosshair::after {
+    content:''; position:absolute; background:#0f0; box-shadow:0 0 4px #0f0;
+  }
+  #crosshair::before { left:50%; top:0; width:2px; height:100%; transform:translateX(-50%); }
+  #crosshair::after { top:50%; left:0; height:2px; width:100%; transform:translateY(-50%); }
+  #stats {
+    position:absolute; top:10px; left:10px; font-size:14px;
+    text-shadow:0 0 6px #0f0; line-height:1.6; background:rgba(0,0,0,0.5); padding:8px;
+    border:1px solid #0f0;
+  }
+  #timer {
+    position:absolute; top:10px; right:10px; font-size:32px;
+    color:#ff0; text-shadow:0 0 10px #ff0; background:rgba(0,0,0,0.5); padding:5px 12px;
+    border:1px solid #ff0;
+  }
+  #beat {
+    position:absolute; bottom:80px; left:50%; transform:translateX(-50%);
+    width:180px; height:6px; background:#222; border:1px solid #0f0;
+  }
+  #beatFill { height:100%; width:0; background:#0f0; box-shadow:0 0 10px #0f0; }
+  #message {
+    position:absolute; top:35%; left:50%; transform:translate(-50%,-50%);
+    font-size:28px; color:#ff0; text-shadow:0 0 15px #ff0; opacity:0;
+    transition:opacity .3s; text-align:center;
+  }
+  #pause {
+    position:fixed; inset:0; background:rgba(0,0,0,.85); display:none;
+    flex-direction:column; align-items:center; justify-content:center; z-index:20;
+  }
+  #pause h2 { color:#0f0; font-size:36px; margin-bottom:30px; letter-spacing:4px; }
+  .gun {
+    position:absolute; bottom:-20px; right:5%; width:200px; height:150px;
+    background:linear-gradient(135deg,#333,#111);
+    clip-path:polygon(0 60%, 40% 40%, 100% 50%, 100% 100%, 0 100%);
+    border-top:2px solid #555;
+  }
+  .muzzle {
+    position:absolute; top:30%; left:5%; width:60px; height:60px;
+    background:radial-gradient(circle,#ff0 0%,#f80 40%,transparent 70%);
+    border-radius:50%; opacity:0;
+  }
+  .flash { animation:flash .1s; }
+  @keyframes flash { 0%{opacity:1;} 100%{opacity:0;} }
+  #result {
+    position:fixed; inset:0; background:rgba(0,0,0,.9); display:none;
+    flex-direction:column; align-items:center; justify-content:center; z-index:15; padding:20px;
+  }
+  #result h2 { color:#0f0; font-size:36px; margin-bottom:20px; text-shadow:0 0 20px #0f0; text-align:center; }
+  #result p { font-size:18px; margin-bottom:30px; color:#ccc; text-align:center; line-height:1.8; }
+  
+  /* Мобильное управление */
+  #mobileControls { display:none; }
+  #joystick {
+    position:absolute; left:20px; bottom:20px; width:120px; height:120px;
+    background:rgba(0,255,0,0.1); border:2px solid rgba(0,255,0,0.4);
+    border-radius:50%; pointer-events:auto; touch-action:none;
+  }
+  #joystickKnob {
+    position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:50px; height:50px; background:rgba(0,255,0,0.4);
+    border:2px solid #0f0; border-radius:50%;
+  }
+  #fireBtn {
+    position:absolute; right:20px; bottom:20px; width:100px; height:100px;
+    background:rgba(255,0,0,0.3); border:3px solid #f44;
+    border-radius:50%; pointer-events:auto; touch-action:none;
+    display:flex; align-items:center; justify-content:center;
+    color:#fff; font-size:14px; font-weight:bold; letter-spacing:1px;
+    box-shadow:0 0 20px rgba(255,0,0,0.5);
+  }
+  #fireBtn:active { background:rgba(255,0,0,0.6); transform:scale(0.95); }
+  #pauseBtn {
+    position:absolute; top:10px; left:50%; transform:translateX(-50%);
+    width:40px; height:40px; background:rgba(0,0,0,0.6); border:1px solid #0f0;
+    color:#0f0; font-size:18px; pointer-events:auto; touch-action:none;
+    display:flex; align-items:center; justify-content:center;
+  }
+  body.mobile #mobileControls { display:block; }
+  body.mobile .gun { display:none; }
+  body.mobile #stats { font-size:12px; }
+  body.mobile #timer { font-size:24px; }
+  
+  /* 2D Тир */
+  #shootingRange {
+    position:fixed; inset:0; background:linear-gradient(180deg,#1a1a2e 0%,#16213e 100%);
+    display:none; z-index:8;
+  }
+  .target {
+    position:absolute; width:60px; height:60px;
+    background:radial-gradient(circle,#ff0 0%,#f80 50%,#f00 100%);
+    border:3px solid #fff; border-radius:50%;
+    cursor:pointer; pointer-events:auto;
+    animation:targetPulse 0.5s infinite alternate;
+    box-shadow:0 0 20px rgba(255,255,0,0.8);
+  }
+  @keyframes targetPulse {
+    0% { transform:scale(1); }
+    100% { transform:scale(1.1); }
+  }
+  .target.hit {
+    animation:targetHit 0.3s forwards;
+  }
+  @keyframes targetHit {
+    0% { transform:scale(1); opacity:1; }
+    100% { transform:scale(2); opacity:0; }
+  }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>ROBO RANGE</h1>
+  <p>ТРИ РЕЖИМА · ВЫБЕРИ СВОЙ</p>
+  <button class="btn" data-mode="labyrinth">🏰 ЛАБИРИНТ</button>
+  <button class="btn" data-mode="rhythm">🎶 РИТМ</button>
+  <button class="btn" data-mode="shooting">🎯 ТИР</button>
+  <p style="margin-top:30px; font-size:11px; color:#555; max-width:300px;">
+    <span id="controlsHint">WASD — движение · МЫШЬ — обзор · ЛКМ — ОГОНЬ · ESC — пауза</span>
+  </p>
+</div>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="stats">
+    <div>СЧЁТ: <span id="score">0</span></div>
+    <div>СЕРИЯ: <span id="streak">0</span></div>
+    <div>ТОЧНОСТЬ: <span id="acc">100</span>%</div>
+  </div>
+  <div id="timer">30</div>
+  <div id="beat"><div id="beatFill"></div></div>
+  <div id="message"></div>
+  <div class="gun"><div class="muzzle" id="muzzle"></div></div>
+  
+  <div id="mobileControls">
+    <div id="pauseBtn">II</div>
+    <div id="joystick"><div id="joystickKnob"></div></div>
+    <div id="fireBtn">ОГОНЬ</div>
+  </div>
+</div>
+
+<div id="shootingRange"></div>
+
+<div id="pause">
+  <h2>ПАУЗА</h2>
+  <button class="btn" id="resumeBtn">ПРОДОЛЖИТЬ</button>
+  <button class="btn" id="quitBtn">В МЕНЮ</button>
+</div>
+
+<div id="result">
+  <h2 id="resultTitle">ГОТОВО</h2>
+  <p id="resultText"></p>
+  <button class="btn" id="againBtn">ЕЩЁ РАЗ</button>
+  <button class="btn" id="menuBtn">В МЕНЮ</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+// ============ ОПРЕДЕЛЕНИЕ МОБИЛЬНОГО ============
+const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || ('ontouchstart' in window && window.innerWidth < 1024);
+if (isMobile) {
+  document.body.classList.add('mobile');
+  document.getElementById('controlsHint').textContent = 'ДЖОЙСТИК — движение · СВАЙП — обзор · ОГОНЬ — кнопка';
+}
+
+// ============ СЦЕНА ============
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050508);
+scene.fog = new THREE.Fog(0x050508, 5, 40);
+
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(2, 1.7, 2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobile });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
+renderer.shadowMap.enabled = !isMobile;
+if (!isMobile) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+// ============ СВЕТ ============
+scene.add(new THREE.AmbientLight(0x223344, 0.6));
+const dirLight = new THREE.DirectionalLight(0x8899ff, 0.3);
+dirLight.position.set(10, 20, 5);
+scene.add(dirLight);
+
+// ============ ЛАБИРИНТ ============
+const CELL = 4;
+const maze = [
+  "11111111111111111",
+  "10000010000000101",
+  "10111010111110101",
+  "10100010000010001",
+  "10101111111010111",
+  "10001000001000001",
+  "11101011101011101",
+  "10001010001010001",
+  "10111010111010101",
+  "10000010100010001",
+  "11111010101111101",
+  "10000010100000001",
+  "10111110111111101",
+  "10100000000000101",
+  "10101111111110101",
+  "10001000000010001",
+  "11111111111111111",
+];
+const ROWS = maze.length, COLS = maze[0].length;
+
+const wallMat = new THREE.MeshStandardMaterial({ color:0x334455, roughness:0.8, metalness:0.3 });
+const floorMat = new THREE.MeshStandardMaterial({ color:0x1a1a22, roughness:0.9 });
+const ceilMat = new THREE.MeshStandardMaterial({ color:0x0a0a12, roughness:1 });
+
+const floorGeo = new THREE.PlaneGeometry(COLS*CELL, ROWS*CELL);
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI/2;
+floor.position.set(COLS*CELL/2, 0, ROWS*CELL/2);
+floor.receiveShadow = true;
+scene.add(floor);
+
+const ceil = new THREE.Mesh(floorGeo, ceilMat);
+ceil.rotation.x = Math.PI/2;
+ceil.position.set(COLS*CELL/2, 3.5, ROWS*CELL/2);
+scene.add(ceil);
+
+const wallGeo = new THREE.BoxGeometry(CELL, 3.5, CELL);
+const walls = [];
+for (let r=0; r<ROWS; r++) {
+  for (let c=0; c<COLS; c++) {
+    if (maze[r][c] === '1') {
+      const w = new THREE.Mesh(wallGeo, wallMat);
+      w.position.set(c*CELL+CELL/2, 1.75, r*CELL+CELL/2);
+      w.castShadow = true;
+      w.receiveShadow = true;
+      scene.add(w);
+      walls.push(w);
+    }
+  }
+}
+
+for (let r=1; r<ROWS-1; r+=2) {
+  for (let c=1; c<COLS-1; c+=2) {
+    if (maze[r][c] === '0') {
+      const light = new THREE.PointLight(0xffaa44, 0.8, 8, 2);
+      light.position.set(c*CELL+CELL/2, 3.2, r*CELL+CELL/2);
+      scene.add(light);
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.15),
+        new THREE.MeshBasicMaterial({ color:0xffcc66 })
+      );
+      bulb.position.copy(light.position);
+      scene.add(bulb);
+    }
+  }
+}
+
+// ============ РОБОТЫ ============
+function createRobot() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 1.2, 0.5),
+    new THREE.MeshStandardMaterial({ color:0x882222, metalness:0.7, roughness:0.3 })
+  );
+  body.position.y = 0.6;
+  body.castShadow = true;
+  g.add(body);
+  const head = new THREE.Mesh(
+    new THREE.BoxGeometry(0.6, 0.6, 0.6),
+    new THREE.MeshStandardMaterial({ color:0xaa3333, metalness:0.8, roughness:0.2 })
+  );
+  head.position.y = 1.5;
+  head.castShadow = true;
+  g.add(head);
+  const eyeMat = new THREE.MeshBasicMaterial({ color:0xff0000 });
+  const eye1 = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), eyeMat);
+  eye1.position.set(-0.15, 1.55, 0.3);
+  g.add(eye1);
+  const eye2 = eye1.clone();
+  eye2.position.x = 0.15;
+  g.add(eye2);
+  const ant = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.02, 0.02, 0.3),
+    new THREE.MeshStandardMaterial({ color:0x444444 })
+  );
+  ant.position.y = 1.95;
+  g.add(ant);
+  const tip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.06),
+    new THREE.MeshBasicMaterial({ color:0xff3300 })
+  );
+  tip.position.y = 2.15;
+  g.add(tip);
+  const armMat = new THREE.MeshStandardMaterial({ color:0x555555, metalness:0.6 });
+  const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 0.2), armMat);
+  arm1.position.set(-0.55, 0.6, 0);
+  g.add(arm1);
+  const arm2 = arm1.clone();
+  arm2.position.x = 0.55;
+  g.add(arm2);
+  const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.6, 0.25), armMat);
+  leg1.position.set(-0.2, -0.3, 0);
+  g.add(leg1);
+  const leg2 = leg1.clone();
+  leg2.position.x = 0.2;
+  g.add(leg2);
+  g.userData = { isRobot:true, eyes:[eye1, eye2, tip], body };
+  return g;
+}
+
+// ============ УПРАВЛЕНИЕ ============
+const controls = new PointerLockControls(camera, renderer.domElement);
+const keys = {};
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Escape' && game.active) togglePause();
+});
+addEventListener('keyup', e => keys[e.code] = false);
+
+let velocity = new THREE.Vector3();
+let direction = new THREE.Vector3();
+
+function updateMovement(dt) {
+  if (!controls.isLocked || paused) return;
+  const speed = keys['ShiftLeft'] ? 8 : 4;
+  velocity.x -= velocity.x * 10 * dt;
+  velocity.z -= velocity.z * 10 * dt;
+  direction.z = Number(keys['KeyW'] || false) - Number(keys['KeyS'] || false);
+  direction.x = Number(keys['KeyD'] || false) - Number(keys['KeyA'] || false);
+  direction.normalize();
+  if (keys['KeyW'] || keys['KeyS']) velocity.z -= direction.z * speed * dt * 20;
+  if (keys['KeyA'] || keys['KeyD']) velocity.x -= direction.x * speed * dt * 20;
+
+  const oldPos = camera.position.clone();
+  controls.moveRight(-velocity.x * dt);
+  controls.moveForward(-velocity.z * dt);
+
+  const px = camera.position.x, pz = camera.position.z;
+  const r = 0.4;
+  for (const w of walls) {
+    const wx = w.position.x, wz = w.position.z;
+    const dx = Math.abs(px - wx), dz = Math.abs(pz - wz);
+    if (dx < CELL/2 + r && dz < CELL/2 + r) {
+      camera.position.copy(oldPos);
+      velocity.set(0,0,0);
+      return;
+    }
+  }
+  camera.position.y = 1.7;
+}
+
+// ============ ЗВУК ============
+let audioCtx;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playShot() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'square';
+  o.frequency.setValueAtTime(180, t);
+  o.frequency.exponentialRampToValueAtTime(40, t+0.1);
+  g.gain.setValueAtTime(0.3, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t+0.15);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t); o.stop(t+0.15);
+  const buf = audioCtx.createBuffer(1, 4410, 44100);
+  const d = buf.getChannelData(0);
+  for (let i=0; i<d.length; i++) d[i] = (Math.random()*2-1) * (1 - i/d.length);
+  const n = audioCtx.createBufferSource();
+  n.buffer = buf;
+  const ng = audioCtx.createGain();
+  ng.gain.value = 0.2;
+  n.connect(ng).connect(audioCtx.destination);
+  n.start(t);
+}
+function playHit() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(800, t);
+  o.frequency.exponentialRampToValueAtTime(200, t+0.2);
+  g.gain.setValueAtTime(0.25, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t+0.25);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t); o.stop(t+0.25);
+}
+function playBeat() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.frequency.value = 1000;
+  g.gain.setValueAtTime(0.1, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t+0.05);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t); o.stop(t+0.05);
+}
+function playMiss() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(200, t);
+  o.frequency.exponentialRampToValueAtTime(80, t+0.2);
+  g.gain.setValueAtTime(0.15, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t+0.2);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t); o.stop(t+0.2);
+}
+
+// ============ ИГРА ============
+const game = {
+  active:false, mode:null, score:0, streak:0, shots:0, hits:0,
+  timeLeft:30, robots:[], beatPhase:0, bpm:120, lastBeat:0,
+  targetWindow:0, spawnTimer:0
+};
+let paused = false;
+
+const scoreEl = document.getElementById('score');
+const streakEl = document.getElementById('streak');
+const accEl = document.getElementById('acc');
+const timerEl = document.getElementById('timer');
+const beatFill = document.getElementById('beatFill');
+const msgEl = document.getElementById('message');
+const muzzle = document.getElementById('muzzle');
+
+function showMsg(text, color='#ff0') {
+  msgEl.textContent = text;
+  msgEl.style.color = color;
+  msgEl.style.textShadow = `0 0 15px ${color}`;
+  msgEl.style.opacity = 1;
+  setTimeout(() => msgEl.style.opacity = 0, 800);
+}
+
+function updateHUD() {
+  scoreEl.textContent = game.score;
+  streakEl.textContent = game.streak;
+  accEl.textContent = game.shots ? Math.round(game.hits/game.shots*100) : 100;
+  timerEl.textContent = Math.ceil(game.timeLeft);
+}
+
+function spawnRobot() {
+  const attempts = 20;
+  for (let i=0; i<attempts; i++) {
+    const r = 1 + Math.floor(Math.random()*(ROWS-2));
+    const c = 1 + Math.floor(Math.random()*(COLS-2));
+    if (maze[r][c] !== '0') continue;
+    const x = c*CELL + CELL/2;
+    const z = r*CELL + CELL/2;
+    const dist = camera.position.distanceTo(new THREE.Vector3(x, 1.7, z));
+    if (dist < 4 || dist > 25) continue;
+    const dir = new THREE.Vector3(x-camera.position.x, 0, z-camera.position.z).normalize();
+    const ray = new THREE.Raycaster(camera.position.clone().setY(1.7), dir, 0, dist);
+    const hits = ray.intersectObjects(walls);
+    if (hits.length > 0) continue;
+    const robot = createRobot();
+    robot.position.set(x, 0, z);
+    robot.lookAt(camera.position.x, 0, camera.position.z);
+    scene.add(robot);
+    game.robots.push(robot);
+    return robot;
+  }
+  return null;
+}
+
+function removeRobot(robot) {
+  const idx = game.robots.indexOf(robot);
+  if (idx >= 0) game.robots.splice(idx, 1);
+  scene.remove(robot);
+  robot.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+}
+
+function spawnParticles(pos) {
+  const count = 15;
+  const parts = [];
+  for (let i=0; i<count; i++) {
+    const p = new THREE.Mesh(
+      new THREE.SphereGeometry(0.05),
+      new THREE.MeshBasicMaterial({ color:0xffaa00 })
+    );
+    p.position.copy(pos);
+    p.userData.vel = new THREE.Vector3(
+      (Math.random()-0.5)*4, Math.random()*4, (Math.random()-0.5)*4
+    );
+    p.userData.life = 0.6;
+    scene.add(p);
+    parts.push(p);
+  }
+  return parts;
+}
+let particles = [];
+
+const bulletHoles = [];
+function addBulletHole(pos, normal) {
+  const hole = new THREE.Mesh(
+    new THREE.CircleGeometry(0.08, 8),
+    new THREE.MeshBasicMaterial({ color:0x000000, side:THREE.DoubleSide })
+  );
+  hole.position.copy(pos).add(normal.clone().multiplyScalar(0.01));
+  hole.lookAt(pos.clone().add(normal));
+  scene.add(hole);
+  bulletHoles.push(hole);
+  if (bulletHoles.length > 50) {
+    const old = bulletHoles.shift();
+    scene.remove(old);
+    old.geometry.dispose(); old.material.dispose();
+  }
+}
+
+const raycaster = new THREE.Raycaster();
+
+function shoot() {
+  if (!game.active || paused) return;
+  initAudio();
+  playShot();
+  game.shots++;
+  muzzle.classList.remove('flash');
+  void muzzle.offsetWidth;
+  muzzle.classList.add('flash');
+
+  raycaster.setFromCamera({x:0, y:0}, camera);
+  const targets = [];
+  game.robots.forEach(r => r.traverse(o => { if (o.isMesh) targets.push(o); }));
+  const hits = raycaster.intersectObjects([...targets, ...walls], false);
+
+  if (hits.length > 0) {
+    const hit = hits[0];
+    let obj = hit.object;
+    let robot = null;
+    while (obj) {
+      if (obj.userData && obj.userData.isRobot) { robot = obj; 
